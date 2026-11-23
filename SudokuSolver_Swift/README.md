@@ -571,3 +571,134 @@ is still possible to assign `null` to any reference type. This means that in muc
 between optional and non-optional values is something that must be opted into and is possible to circumvent. However, in
 Swift, distinguishing between optionals and non optionals is required by the language and cannot be worked around. I
 appreciate this as it increases the level of confidence that a successfully compiled Swift program will be correct.
+
+### Initializers
+
+For the most part,
+[initializers](https://docs.swift.org/latest/documentation/the-swift-programming-language/initialization/) in Swift work
+very similar to constructors in Java. However, there are a couple minor improvements that Swift has made and one of
+those minor improvements results in a significant difference.
+
+#### Two-Phase Initialization
+
+The first improvement I want to talk about is what Swift calls
+[Two-Phase Initialization](https://docs.swift.org/latest/documentation/the-swift-programming-language/initialization/#Two-Phase-Initialization).
+When Swift classes are initialized, the initialization process must first assign values to all properties introduced by
+the current class, then call an initializer of the superclass, then the initializer is free to perform other operations.
+This is a bit different from constructors in the JVM world in which the rule for many years has been that a constructor
+must first call a constructor of the superclass before performing any other operations. This means that in the JVM,
+fields of a class are initialized starting from the root class `Object` and working down the inheritance hierarchy. This
+is flipped in Swift. Class properties in Swift are initialized starting from the local class and then working up the
+inheritance hierarchy. This simple difference means that it is not possible to access an uninitialized property in
+Swift.
+
+One of the problems with Java is that it is possible to access uninitialized fields in rare situations. This can happen
+if the constructor of a parent class calls a method that is overridden in a child class. When the overridden method is
+called, it can try to access any of the class's fields even though the local fields have not been initialized yet. Here
+is a Java code example that throws a `NullPointerException` even though it appears that it shouldn't:
+
+```java
+public abstract class ParentClass {
+    public ParentClass() {
+        printObject();
+    }
+
+    public abstract void printObject();
+}
+
+public class ObjectHolder extends ParentClass {
+    private final Object obj;
+
+    public ObjectHolder(Object obj) {
+        if (obj == null) {
+            throw new IllegalArgumentException("obj cannot be null.");
+        }
+        this.obj = obj;
+    }
+
+    @Override
+    public void printObject() {
+        IO.println(obj.toString());
+    }
+}
+```
+
+In this example, the method `ObjectHolder.printObject()` tries to access the field `obj` before it is initialized by the
+constructor. Swift does not allow this. It forces `obj` to be initialized before calling the super initializer. Here is
+what the equivalent code looks like in Swift:
+
+```swift
+class ParentClass {
+    init() {
+        printObject()
+    }
+
+    func printObject() {
+        // Empty body.
+    }
+}
+
+class ObjectHolder: ParentClass {
+    let obj: Any
+
+    init(obj: Any?) {
+        guard let obj = obj else {
+            preconditionFailure("obj cannot be nil.")
+        }
+        self.obj = obj
+    }
+
+    override func printObject() {
+        print(String(describing: obj))
+    }
+}
+```
+
+Even though this example in Swift looks almost like a line-for-line translation of the Java example, it behaves very
+differently. `obj` is initialized before the initializer of `ParentClass` is called, so `obj` has a value when the
+`ParentClass` initializer calls `ObjectHolder.printObject()`.
+
+I was very ecstatic when I discovered this about Swift initializers! It felt like I was more happy than I should have
+been. Why was I so happy about a seemingly mundane issue that only shows up in very rare circumstances in Java? The
+answer is that this problem in Java is a key reason why Java can never fully support null safety with its type system.
+In the Java example, the programmer cannot say that `obj` can never be null, because it clearly is null in this example.
+I ran into this issue years ago when I read this paper:
+[Declaring and Checking Non-null Types in an Object-Oriented Language](https://www.microsoft.com/en-us/research/publication/declaring-and-checking-non-null-types-in-an-object-oriented-language/).
+The authors were looking at adding non-null types to C# which has the same problem that Java does. The approach that
+they came up with gets rather complicated when dealing with partially constructed objects.
+
+Swift's Two-Phase Initialization solves the problem of partially constructed objects. With this problem out of the way,
+it becomes much easier to use the type system to make guarantees as to which values are optional and which ones are
+non-optional. When I first read the Swift Book, this was the feature that I was the most excited about. I know, I am
+weird. I got excited about a feature that was pretty in the weeds and only comes into play in very rare circumstances,
+but Swift had successfully removed a rather annoying corner case and I was going to celebrate it!
+
+I do want to give Java credit because they made an effort to improve the situation in Java 25 with
+[flexible constructor bodies](https://openjdk.org/jeps/513). It is now possible for a constructor to assign values to
+local class fields before calling the super constructor. As long as Java developers take advantage of flexible
+constructor bodies, then the problem of potentially accessing uninitialized fields goes away. However, this is something
+that Java developers need to opt into since Java still supports the old standard of calling the super constructor before
+doing anything else.
+
+#### Failable Initializers
+
+One neat feature that Swift has is something called
+[Failable Initializers](https://docs.swift.org/latest/documentation/the-swift-programming-language/initialization/#Failable-Initializers).
+These are useful when it is a common and expected occurrence for object initialization to fail and it would be a bit
+overkill for the initializer to throw an error. A failable initializer results in an optional value, so it is very easy
+to check if an initializer resulted in a valid object or if it failed and resulted in `nil`.
+
+A good example of using a failable initializer is converting a `String` to an `Int`:
+
+```swift
+if let intValue = Int(stringValue) {
+    print("intValue: \(intValue)")
+} else {
+    print("Cannot convert '\(stringValue)' to an Int.")
+}
+```
+
+In this example, if `stringValue` can be converted to an `Int`, such as the value `"42"`, then the initializer will
+return a value which will be successfully bound to `intValue`. If `stringValue` cannot be converted to an `Int`, such as
+the value `"Not an Int"`, then the initializer will return `nil`. For simple cases such as this, I find that dealing
+with an optional value to be much less cumbersome than catching errors.
