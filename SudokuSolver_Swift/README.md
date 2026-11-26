@@ -702,3 +702,161 @@ In this example, if `stringValue` can be converted to an `Int`, such as the valu
 return a value which will be successfully bound to `intValue`. If `stringValue` cannot be converted to an `Int`, such as
 the value `"Not an Int"`, then the initializer will return `nil`. For simple cases such as this, I find that dealing
 with an optional value to be much less cumbersome than catching errors.
+
+### Protocols
+
+[Protocols](https://docs.swift.org/latest/documentation/the-swift-programming-language/protocols) in Swift are very
+similar to interfaces in Java with some key differences. Just like Java interfaces, protocols in Swift can specify
+methods that need to be implemented by conforming types. However, Swift protocols can also specify initializers and
+static methods that must be implemented by conforming types. This is very different from the Java world. Interfaces in
+Java cannot specify required constructors. Also, when a Java interface contains a static method, it must be fully
+defined in the interface and it cannot have different implementations in the various classes that implement the
+interface.
+
+#### Required Initializers
+
+The inclusion of initializers in protocols opens up new functionality, but also introduces new restrictions. One nice
+thing that it permits is that it is possible to create an instance of a protocol even when a concrete type is not known.
+To demonstrate this, I'll show an example of a `Default` protocol with a required initializer. This protocol is inspired
+by Rust's `Default` trait which can be used to create default values such as `0` for integers. Here is the definition of
+my `Default` protocol:
+
+```swift
+protocol Default {
+    init()
+}
+```
+
+This simply requires that any type which conforms to `Default` must have a no-argument initializer. Now, I'll create a
+few extensions to give a few types conformance to `Default`:
+
+```swift
+import Network
+
+extension Int: Default {
+    // Int already has a no-arg constructor that returns 0.
+}
+
+extension Array: Default {
+    // Array already has a no-arg constructor that returns an empty array.
+}
+
+extension IPv4Address: Default {
+    init() {
+        self = Self.loopback
+    }
+}
+```
+
+The types `Int` and `Array` already have no-arg initializers that result in reasonable default values. The type
+`IPv4Address` does not already have a no-arg initializer, so I created one that results in 127.0.0.1 as it's default
+value.
+
+With the `Default` protocol and the above extensions defined, it is now possible to create an instance of a generic type
+that conforms to `Default`, such as in the following code:
+
+```swift
+func createDefaultValue<T: Default>() -> T {
+    return T()
+}
+
+func createInstances() {
+    let defaultInt: Int = createDefaultValue()
+    let defaultArray: [Bool] = createDefaultValue()
+    let defaultAddress: IPv4Address = createDefaultValue()
+}
+```
+
+Trying to do the above in Java would be a major pain. It would require passing in a `Class` object and using reflection
+to call the no-arg constructor, which might not be there at runtime:
+
+```java
+public <T> T createDefaultValue(Class<T> clazz) throws ReflectiveOperationException {
+    return clazz.getConstructor().newInstance();
+}
+
+public void createInstances() {
+    try {
+        // This would fail because Integer doesn't have a no-arg constructor.
+        var defaultInt = createDefaultValue(Integer.class);
+        // ArrayList does have a public no-arg constructor.
+        var defaultArrayList = createDefaultValue(ArrayList.class);
+        // This would fail because even though Inet4Address has a no-arg constructor, it is not public.
+        var defaultAddress = createDefaultValue(Inet4Address.class);
+    } catch (ReflectiveOperationException e) {
+        e.printStackTrace();
+    }
+}
+```
+
+While it is advantageous that Swift allows protocols to specify required initializers, it can cause problems in
+unexpected situations. This usually comes up when trying to use a protocol type for a generic when a concrete type is
+required. For example, the following will not work:
+
+```swift
+let defaultValue: Default = createDefaultValue()
+```
+
+The compiler complains with the message, "Type 'any Default' cannot conform to 'Default'. Only concrete types such as
+structs, enums and classes can conform to protocols." The problem here is that even though `Default` defines an
+initializer, it is not known which type to create when the type is `any Default`. Should it create an `Int`, an `Array`,
+or an `IPv4Address`? The compiler is not able to answer that question, so it raises an error. Luckily, the compiler
+provides a link to
+[further documentation](https://docs.swift.org/latest/documentation/diagnostics/protocol-type-non-conformance/) that
+explains the issue.
+
+I ran into this problem when I was implementing the logical solution
+[Grouped X-Cycles](SudokuSolver_Swift/logic/extreme/GroupedXCycles.swift) in Swift. I had originally tried to have
+`Node` be a protocol, but then I ran into this problem when trying to create a
+`WeightedUniqueElementsGraph<Node, Strength>`. The problem is that a graph's node type must conform to `Decodable` which
+is a protocol that requires an initializer. This is needed so that the entire graph type can also be decodable. Due to
+these requirements, I was not able to use a protocol type as the graph's node type even though I wasn't going to use the
+functionality that `Decodable` provides. As a result, I ended up turning `Node` into an enum instead of a protocol. This
+problem really confused me when I encountered it and it took a while for me to figure out. It all makes sense when I
+take the time to think about it, but it was very counterintuitive given my JVM experience.
+
+#### Common Protocols
+
+One of the design decisions that distinguishes Swift from Java is that Swift has protocols for certain common object
+functionalities whereas Java simply added methods to the root type `Object`. In Java, every object has the methods
+`equals()`, `hashCode()`, and `toString()`. While this is convenient, it does cause a couple problems. First, every Java
+object has these methods even if it doesn't make sense to override them for a particular type. Secondly, it is a common
+enough pitfall that a programmer might override `equals()`, but forget to override `hashCode()`, which can cause
+performance problems when that type is used in a `HashMap` or a `HashSet`. I have personally fallen prey to this issue.
+
+Instead of having a common root type with all of these methods, Swift chose to create the protocols `Equatable`,
+`Hashable`, and `CustomStringConvertible` which allows types to opt-in to these functionalities when appropriate. This
+means that a type cannot be compared with the double-equals operator (`==`) if that type does not conform to
+`Equatable`. Likewise, only types that conform to `Hashable` can be used as keys in a `Dictionary`.
+
+`CustomStringConvertible` is a little different from `Equatable` and `Hashable` because an object can be converted to a
+`String` even it it doesn't conform to `CustomStringConvertible`. In that case, the result will be a default
+developer-friendly representation of the object including the values of its stored properties. Using
+`CustomStringConvertible` allows the programmer to create a more user-friendly representation.
+
+I really like the decisions that Swift made here. I think it is better to opt-into these functionalities rather than
+include them by default in all objects. Java should not change, because that would break everything, but I really like
+Swift's decision here.
+
+#### Tuples Cannot Conform to Protocols
+
+One thing that I find very annoying is that tuples in Swift cannot conform to protocols. I've run into this issue twice
+while implementing the Swift version of the solver.
+
+The first place I ran into this issue was when implementing the `Board` type in Swift. I originally
+[wanted to implement](https://github.com/joeseibel/sudoku-solver/blob/f7226e8b67954d4eddb739e13e80d7237ac67297/SudokuSolver_Swift/SudokuSolver_Swift/Board.swift#L65-L80)
+an `enumerated()` method which would return a `Board<(Int, Int, Element)>`. The problem here is that the `Board` type
+requires that the generic `Element` type conform to `Equatable`. To my surprise, tuples in Swift not only don't
+automatically conform to `Equatable`, but they cannot be manually made to conform to `Equatable`. This is surprising
+because the double-equals operator(`==`) can be used on tuples.
+
+The second time I ran into this issue was when I was implementing graph-based logical solutions and
+[wanted to use](https://github.com/joeseibel/sudoku-solver/blob/f7226e8b67954d4eddb739e13e80d7237ac67297/SudokuSolver_Swift/SudokuSolver_Swift/Graphs.swift#L226-L246)
+the tuple type `LocatedCandidate` as a vertex type in graphs. `Graph` requires any vertex type to conform to both
+`Equatable` and `Codable`. Since `LocatedCandidate` is an alias for the tuple `(UnsolvedCell, SudokuNumber)`, it is not
+possible to add protocol conformance to `LocatedCandidate`. I went with the normal workaround of creating a new struct
+type instead of using a tuple.
+
+It does seem that there is community interest in solving these issues; however, it is not clear when we will see a
+change to the language. For more information, see the pitch
+[User-defined tuple conformances](https://forums.swift.org/t/pitch-user-defined-tuple-conformances/67154).
