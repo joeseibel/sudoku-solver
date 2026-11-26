@@ -805,15 +805,16 @@ provides a link to
 [further documentation](https://docs.swift.org/latest/documentation/diagnostics/protocol-type-non-conformance/) that
 explains the issue.
 
-I ran into this problem when I was implementing the logical solution
-[Grouped X-Cycles](SudokuSolver_Swift/logic/extreme/GroupedXCycles.swift) in Swift. I had originally tried to have
-`Node` be a protocol, but then I ran into this problem when trying to create a
-`WeightedUniqueElementsGraph<Node, Strength>`. The problem is that a graph's node type must conform to `Decodable` which
-is a protocol that requires an initializer. This is needed so that the entire graph type can also be decodable. Due to
-these requirements, I was not able to use a protocol type as the graph's node type even though I wasn't going to use the
-functionality that `Decodable` provides. As a result, I ended up turning `Node` into an enum instead of a protocol. This
-problem really confused me when I encountered it and it took a while for me to figure out. It all makes sense when I
-take the time to think about it, but it was very counterintuitive given my JVM experience.
+I
+[ran into this problem](https://github.com/joeseibel/sudoku-solver/blob/754f06f53b2f08dc8c0e16c906acd1cc5e7536ad/SudokuSolver_Swift/SudokuSolver_Swift/logic/extreme/GroupedXCycles.swift#L215-L248)
+when I was implementing the logical solution Grouped X-Cycles in Swift. I had originally tried to have `Node` be a
+protocol, but then I ran into this problem when trying to create a `WeightedUniqueElementsGraph<Node, Strength>`. The
+problem is that a graph's node type must conform to `Decodable` which is a protocol that requires an initializer. This
+is needed so that the entire graph type can also be decodable. Due to these requirements, I was not able to use a
+protocol type as the graph's node type even though I wasn't going to use the functionality that `Decodable` provides. As
+a result, I ended up turning `Node` into an enum instead of a protocol. This problem really confused me when I
+encountered it and it took a while for me to figure out. It all makes sense when I take the time to think about it, but
+it was very counterintuitive given my JVM experience.
 
 #### Common Protocols
 
