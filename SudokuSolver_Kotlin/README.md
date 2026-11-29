@@ -521,8 +521,8 @@ I first encountered extensions when I was learning Xtend. I much prefer Kotlin's
 [extension methods](https://eclipse.dev/Xtext/xtend/documentation/202_xtend_classes_members.html#extension-methods). The
 key difference between Kotlin and Xtend is that Kotlin's extensions are clearly indicated to be extensions at the point
 that they are declared. They can only be called as extensions and not as regular functions. In contrast, Xtend
-effectively allows any method to be used as an extension method. It is even possible to annotation a field or even a
-local variable as an
+effectively allows any method to be used as an extension method. It is even possible to annotate a field or even a local
+variable as an
 [extension provider](https://eclipse.dev/Xtext/xtend/documentation/202_xtend_classes_members.html#extension-provider).
 While this does reduce code size, it can make it very difficult to understand what is going on or even which variables
 are involved when looking at an extension call in Xtend. I am personally guilty of taking Xtend's extension methods way
