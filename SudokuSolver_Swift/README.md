@@ -1045,17 +1045,3 @@ impl Default for Ipv4Addr {
 Overall, I find that extensions in Swift are really nice. It is very advantageous to be able to add protocol conformance
 to existing types. I wish this kind of feature would be available in languages such as Kotlin, but I'm sure that there
 would be challenges getting it to work with the JVM.
-
-- Argument labels
-- Properties
-- Curly braces are required for if and loops
-- Errors
-- No implicit type conversions, especially between integer types
-- Explicit fallthrough
-- guard statement
-- defer statement
-- inout parameters
-- Associated types
-- private(set)
-- XCTest vs Swift Testing
-- Objective-C interop
