@@ -106,7 +106,7 @@ extension WeightedEdgeProtocol where Weight == Strength {
  *
  * If SwiftGraph ever adds its own conformance of WeightedEdge to Hashable, then this extension should be removed.
  */
-extension WeightedEdge<Strength>: @retroactive Hashable {
+extension WeightedEdge: @retroactive Hashable where W: Hashable {
     public func hash(into hasher: inout Hasher) {
         hasher.combine(u)
         hasher.combine(v)
