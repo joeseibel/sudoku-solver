@@ -906,7 +906,7 @@ applies to an extended type. For example, the solver has the extension method `m
 to convert from an array of `LocatedCandidate` objects to an array of `BoardModification` objects. In this case, it only
 makes sense for the extension method to be available on arrays of `LocatedCandidate` objects instead of all arrays in
 general. Here is the extension declaration for `mergeToRemoveCandidates()` which can be found in the file
-[BoardModification.swift](SudokuSolver_Swift/BoardModification.swift):
+[BoardModification.swift](https://github.com/joeseibel/sudoku-solver/blob/cb2cf9854caeb5e2b421d36e2a07ce11f347c475/SudokuSolver_Swift/SudokuSolver_Swift/BoardModification.swift#L76-L87):
 
 ```swift
 extension Sequence<LocatedCandidate> {
@@ -1045,3 +1045,17 @@ impl Default for Ipv4Addr {
 Overall, I find that extensions in Swift are really nice. It is very advantageous to be able to add protocol conformance
 to existing types. I wish this kind of feature would be available in languages such as Kotlin, but I'm sure that there
 would be challenges getting it to work with the JVM.
+
+- Argument labels
+- Properties
+- Curly braces are required for if and loops
+- Errors
+- No implicit type conversions, especially between integer types
+- Explicit fallthrough
+- guard statement
+- defer statement
+- inout parameters
+- Associated types
+- private(set)
+- XCTest vs Swift Testing
+- Objective-C interop
