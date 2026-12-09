@@ -852,7 +852,7 @@ automatically conform to `Equatable`, but they cannot be manually made to confor
 because the double-equals operator(`==`) can be used on tuples.
 
 The second time I ran into this issue was when I was implementing graph-based logical solutions and
-[wanted to use](https://github.com/joeseibel/sudoku-solver/blob/f7226e8b67954d4eddb739e13e80d7237ac67297/SudokuSolver_Swift/SudokuSolver_Swift/Graphs.swift#L226-L246)
+[wanted to use](https://github.com/joeseibel/sudoku-solver/blob/a1fa1ec14fcddb5cb742729ce2014be409be667e/SudokuSolver_Swift/SudokuSolver_Swift/Graphs.swift#L226-L246)
 the tuple type `LocatedCandidate` as a vertex type in graphs. `Graph` requires any vertex type to conform to both
 `Equatable` and `Codable`. Since `LocatedCandidate` is an alias for the tuple `(UnsolvedCell, SudokuNumber)`, it is not
 possible to add protocol conformance to `LocatedCandidate`. I went with the normal workaround of creating a new struct
@@ -861,3 +861,187 @@ type instead of using a tuple.
 It does seem that there is community interest in solving these issues; however, it is not clear when we will see a
 change to the language. For more information, see the pitch
 [User-defined tuple conformances](https://forums.swift.org/t/pitch-user-defined-tuple-conformances/67154).
+
+### Extensions
+
+Many modern programming languages have extension methods which allow a programmer to add methods to a type outside of
+that type's declaration. I have encountered this feature before in Xtend, Kotlin, and Scala.
+[Extensions](https://docs.swift.org/latest/documentation/the-swift-programming-language/extensions) in Swift take this a
+step further and also allow a programmer to add protocol conformance to a type outside of that type's declaration. This
+is a significant capability improvement over what I've encountered in Kotlin and Scala.
+
+Let's first look at simply adding methods through extensions to existing types since this is a basic functionality of
+extensions that are found in other languages as well. I'll be comparing extension methods in Kotlin with extensions in
+Swift because they accomplish similar things with different syntax. The following example is the method `zipEveryPair()`
+which is found in the file [Collections.swift](SudokuSolver_Swift/Collections.swift):
+
+```swift
+extension Collection {
+    func zipEveryPair() -> [(Element, Element)] {
+        combinations(ofCount: 2).map { pair in (pair[0], pair[1]) }
+    }
+
+    // Other methods have been omitted from this example.
+}
+```
+
+Now, let's compare the above Swift example with the equivalent Kotlin example:
+
+```kotlin
+fun <T> List<T>.zipEveryPair(): List<Pair<T, T>> =
+    flatMapIndexed { firstIndex, first -> drop(firstIndex + 1).map { second -> first to second } }
+```
+
+Swift extension methods are defined within an `extension` block for the extended type while Kotlin extension methods are
+top-level functions with the name of the extended type prepended to the method name. I find Kotlin's approach to be a
+little more concise, but Swift has good reason to have an `extension` block. Another difference is how generics are
+handled. In Swift, I didn't have to define a new generic type. The associated type `Element` which is defined in
+`Collection` is fully accessible for use within the extension. However, in Kotlin, I had to define the generic type `T`
+and I could not use the generic type from the definition of `List`. This is a minor difference, but it does mean that
+when adding an extension method to a generic type, the specification of generics can be a little more noisy in Kotlin
+than Swift.
+
+Another nice feature of extensions is that it is possible to add generic constraints which limit when an extension
+applies to an extended type. For example, the solver has the extension method `mergeToRemoveCandidates()` which is used
+to convert from an array of `LocatedCandidate` objects to an array of `BoardModification` objects. In this case, it only
+makes sense for the extension method to be available on arrays of `LocatedCandidate` objects instead of all arrays in
+general. Here is the extension declaration for `mergeToRemoveCandidates()` which can be found in the file
+[BoardModification.swift](SudokuSolver_Swift/BoardModification.swift):
+
+```swift
+extension Sequence<LocatedCandidate> {
+    func mergeToRemoveCandidates() -> [BoardModification] {
+        // Method body omitted from example.
+    }
+}
+```
+
+In this example, the generic parameter `LocatedCandidate` is simply added to the generic type `Sequence` in the
+extension declaration. Kotlin offers the same capability with slightly different syntax:
+
+```kotlin
+fun List<LocatedCandidate>.mergeToRemoveCandidates(): List<RemoveCandidates> = // Method body omitted from example.
+```
+
+The above examples are the simplest forms of generic constraints on extensions. They can get a lot more complicated.
+
+This is where the similarities between extensions in Swift and Kotlin end. They both support adding methods and
+properties to existing types as well as adding those members only when certain generic constraints are satisfied. Swift
+takes extensions further and adds more capabilities. The first additional capability that I want to address is that
+Swift allows extensions to contribute initializers to types as well. I take advantage of this capability in a few
+places. One example is that I use an extension to allow a `Board<SudokuNumber>` to be created from a `String`. This
+extension can be found in the file
+[SudokuNumber.swift](https://github.com/joeseibel/sudoku-solver/blob/3d5ca693ac339fcb4ebefef4198502f685a8818b/SudokuSolver_Swift/SudokuSolver_Swift/SudokuNumber.swift#L46-L51):
+
+```swift
+extension Board<SudokuNumber> {
+    init(board: String) {
+        precondition(board.count == unitSizeSquared, "board.count is \(board.count), must be \(unitSizeSquared).")
+        self.init(elements: board.chunks(ofCount: unitSize).map { row in row.map { SudokuNumber(number: $0) } })
+    }
+}
+```
+
+Kotlin does not have the ability to add a constructor to an existing type through an extension. In Kotlin, I instead use
+a
+[top-level function](https://github.com/joeseibel/sudoku-solver/blob/3d5ca693ac339fcb4ebefef4198502f685a8818b/SudokuSolver_Kotlin/src/main/sudokusolver/kotlin/SudokuNumber.kt#L34-L37):
+
+```kotlin
+fun parseBoard(board: String): Board<SudokuNumber> {
+    require(board.length == UNIT_SIZE_SQUARED) { "board.length is ${board.length}, must be $UNIT_SIZE_SQUARED." }
+    return Board(board.chunked(UNIT_SIZE) { row -> row.map { sudokuNumber(it) } })
+}
+```
+
+The last capability that I want to talk about is that extensions in Swift allow a programmer to
+[add protocol conformance](https://docs.swift.org/latest/documentation/the-swift-programming-language/protocols#Adding-Protocol-Conformance-with-an-Extension)
+to an existing type, even if that type was defined in a library that the programmer doesn't control. For example, the
+following demonstrates adding custom protocol conformance to a couple standard library types:
+
+```swift
+protocol Countable {
+    var count: Int { get }
+}
+
+extension Range<Int>: Countable {
+    var count: Int {
+        upperBound - lowerBound
+    }
+}
+
+extension String: Countable {
+    // String already has a count property which satisfies the requirements for Countable.
+}
+```
+
+Other languages like Kotlin do not offer this functionality. Often times in those languages, programmers will resort to
+defining custom wrapper types.
+
+While it is still legal to add protocol conformance to a type's declaration, I have decided to only add protocol
+conformance through extensions even for types that I control. I did this for stylistic reasons so that all of the
+methods and properties needed for protocol conformance would be grouped together. This makes it easier to see which
+methods are associated with which protocols. For example, the following is an extension in which I made `SudokuNumber`
+conform to `Comparable`. This can be found in the file
+[SudokuNumber.swift](https://github.com/joeseibel/sudoku-solver/blob/3d5ca693ac339fcb4ebefef4198502f685a8818b/SudokuSolver_Swift/SudokuSolver_Swift/SudokuNumber.swift#L28-L32):
+
+```swift
+extension SudokuNumber: Comparable {
+    static func < (lhs: SudokuNumber, rhs: SudokuNumber) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+```
+
+Even though adding protocol conformance to a type using an extension is an excellent and wonderful feature, there can be
+some problems that arise. What if a programmer wants to add protocol conformance to a type and both the type and the
+protocol are imported? If that is the only extension adding that protocol's conformance to that type in the whole
+binary, then everything works out well. However, what if multiple libraries each contribute their own extensions for the
+same protocol and the same type? Which extension wins in the final binary? This is ambiguous and Swift doesn't have a
+clear answer to which implementation wins, or even which implementation **should** win. Luckily, the compiler will issue
+a warning in the event of potential problems.
+
+I actually ran into this when implementing the solver. I wanted to add `Hashable` conformance to the type
+`WeightedGraph`, but both the protocol and type are imported. `Hashable` is a part of Swift's standard library and
+`WeightedGraph` comes from the `SwiftGraph` module. When I first wrote my extension, the compiler warned of potential
+problems if the owners of `SwiftGraph` were to ever add their own conformance of `Hashable` to `WeightedGraph`. The
+solution was to add the `@retroactive` attribute to my extension which essentially says to the compiler, "I understand
+the risks of potential problems here. Please compile anyway and don't warn me about it." Here is the final version of my
+extension which can be found in the file
+[Graphs.swift](https://github.com/joeseibel/sudoku-solver/blob/a1fa1ec14fcddb5cb742729ce2014be409be667e/SudokuSolver_Swift/SudokuSolver_Swift/Graphs.swift#L103-L116):
+
+```swift
+/*
+ * To understand why the retroactive annotation is used, see this Swift proposal:
+ * https://github.com/swiftlang/swift-evolution/blob/main/proposals/0364-retroactive-conformance-warning.md
+ *
+ * If SwiftGraph ever adds its own conformance of WeightedEdge to Hashable, then this extension should be removed.
+ */
+extension WeightedEdge: @retroactive Hashable where W: Hashable {
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(u)
+        hasher.combine(v)
+        hasher.combine(directed)
+        hasher.combine(weight)
+    }
+}
+```
+
+Just like how Swift has the ability to add protocol conformance to a type outside of its declaration, Rust also has the
+ability to have a type implement a trait outside of the type's declaration. However, Rust does not have the same
+ambiguity problems that Swift does. When implementing a trait for a type in Rust, either the trait, the type, or both of
+them must be defined in the local crate and not imported from a library. It is not possible to implement a trait for a
+type when both the trait and the type are defined outside of the crate. For example, the following Rust code will not
+compile since both the trait `Default` and the struct `Ipv4Address` come from the standard library:
+
+```rust
+// error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
+impl Default for Ipv4Addr {
+    fn default() -> Self {
+        Ipv4Addr::LOCALHOST
+    }
+}
+```
+
+Overall, I find that extensions in Swift are really nice. It is very advantageous to be able to add protocol conformance
+to existing types. I wish this kind of feature would be available in languages such as Kotlin, but I'm sure that there
+would be challenges getting it to work with the JVM.
