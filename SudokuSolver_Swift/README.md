@@ -1045,3 +1045,142 @@ impl Default for Ipv4Addr {
 Overall, I find that extensions in Swift are really nice. It is very advantageous to be able to add protocol conformance
 to existing types. I wish this kind of feature would be available in languages such as Kotlin, but I'm sure that there
 would be challenges getting it to work with the JVM.
+
+### Error Handling
+
+I have personally found
+[error handling](https://docs.swift.org/latest/documentation/the-swift-programming-language/errorhandling) in Swift to
+be a bit strange. Swift errors feel like they are at a halfway point between checked exceptions and unchecked
+exceptions. This might be one of the few Swift features that I'm not the biggest fan of.
+
+Coming from a Java background, I am very familiar with checked exceptions and I like them. It makes sense to me that
+functions should declare which errors they can cause so that the compiler can check that expected errors are handled.
+Yes I know that abuses can occur and that programmers have found all kinds of lazy ways of ignoring checked exceptions,
+but I still like the principal of them. The more that the compiler can check, the better.
+
+I know that many languages have rejected checked exceptions, even some JVM languages such as Kotlin and Scala. I think
+this is a mistake. It requires library writers to explicitly document all possible exceptions and it requires library
+users to ensure themselves that they are handling all possible exceptions, all without compiler support. This makes no
+sense to me. It feels like unchecked exceptions are embracing dynamic typing for possible errors even if the language
+embraces static typing generally. I understand unchecked exceptions in languages like Python that have a strong history
+of dynamic typing, but I don't understanding it in languages like C# that have strong and static typing.
+
+Swift occupies a middle ground in which functions that can throw errors must be declared with the `throws` keyword, but
+they don't have to list the errors that they can throw. In this way, the Swift compiler gives some support to ensure
+that the possibility of errors are handled, but programmers are still left to depend upon documentation to figure out
+which errors should be handled. I know that Swift has introduced typed throws, but this is optional and not the default
+or preferred way of handling errors.
+
+I will admit that Swift's halfway-checked errors do address a common problem with Java's checked exceptions. Java 8's
+stream operations do not play well with checked exceptions. For example, let's consider a case in which we want to
+convert a list of filenames into a list of contents of each file using a functional programming approach. A naive
+attempt might result in this:
+
+```java
+try {
+    var contents = filenames.stream().map(filename -> Files.readString(Path.of(filename))).toList();
+    IO.println("Success");
+} catch (IOException e) {
+    IO.println("IOException: " + e.getMessage());
+}
+```
+
+This won't compile and it will fail with the following error message:
+
+```txt
+Unhandled exception: java.io.IOException
+```
+
+This can be a little confusing because there is a try-catch in the above example and it even handles `IOException`. The
+problem is that the call to `Stream.map()` expects a functional argument that doesn't declare the ability to throw an
+`IOException`. To be more specific, the `map()` method takes a `Function` as an argument and `Function`'s `apply()`
+method doesn't have a `throws` clause. Therefore, the lambda passed to `map()` cannot throw any checked exception. In
+Java, this can be addressed by wrapping any checked exceptions in an unchecked exception type and then throwing that
+unchecked exception:
+
+```java
+try {
+    var contents = filenames.stream().map(filename -> {
+        try {
+            return Files.readString(Path.of(filename));
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }).toList();
+    IO.println("Success");
+} catch (RuntimeException e) {
+    if (e.getCause() instanceof IOException ioException) {
+        IO.println("IOException: " + ioException.getMessage());
+    }
+}
+```
+
+This is really, really, really ugly. It also circumvents Java's checked exceptions thus preventing the compiler from
+ensuring that the `IOException` is properly handled. Swift's halfway-checked errors interact better with a functional
+style of programming. Here is the same example rewritten in Swift:
+
+```swift
+do {
+    let contents = try filenames.map { try String(contentsOfFile: $0, encoding: .utf8) }
+    print("Success")
+} catch {
+    print("Error: \(error.localizedDescription)")
+}
+```
+
+This looks a lot better. The call to `String.init(contentsOfFile:encoding:)` can throw an error and that is propagated
+up and eventually thrown out of the call to `map(_:)`. This is because `map(_:)` takes a functional argument that is
+declared as `throws`. One interesting thing is that `map(_:)` is written in way so that it will only throw an error if
+the argument passed to it also throws an error. The compiler is able to figure this out and will require error handling
+for the call to `map(_:)` if it's argument throws an error, but it does not require error handling for arguments to
+`map(_:)` that don't throw errors. The mechanism that gives `map(_:)` this flexibility has actually changed with the
+addition of typed throws in Swift 6. Before Swift 6, `map(_:)` was declared with the
+[`rethrows` keyword](https://docs.swift.org/latest/documentation/the-swift-programming-language/declarations#Rethrowing-Functions-and-Methods),
+which indicates that a function will only throw an error if any of its functional arguments throw an error. This is what
+the signature for `map(_:)` looked like before Swift 6:
+
+```swift
+public func map<T>(_ transform: (Element) throws -> T) rethrows -> [T]
+```
+
+Since the addition of typed throws, `map(_:)` has been modified to preserve specific error types through the use of a
+generic parameter:
+
+```swift
+public func map<T, E>(_ transform: (Element) throws(E) -> T) throws(E) -> [T]
+```
+
+For untyped throws, both versions work exactly the same way. The reason that the second version is able to properly
+handle cases that don't throw any errors is that when a function doesn't throw any errors, that can also be expressed as
+`throws(Never)`. When passing a functional argument that doesn't throw any errors, the generic parameter `E` will be
+inferred to be `Never` and then the compiler will know that the call to `map(_:)` cannot throw any errors itself.
+
+I do want to revisit the issue of relying on documentation with untyped throws in Swift. The call to
+`String.init(contentsOfFile:encoding:)` is actually a frustratingly interesting case because the official documentation
+doesn't even state anything about what kinds of errors can be thrown. From a library API and documentation perspective,
+it seems like this initializer is saying, "I can fail, but please don't worry about how I can fail." There is no
+officially supported way of distinguishing between the different kinds of errors that can occur here. It turns out that
+[I'm not the only one](https://forums.swift.org/t/the-officially-recommended-way-to-read-from-a-file/83485) who has
+noticed this lack of documentation for specific errors here.
+
+Overall, I do think that Swift's approach to error handling is better than unchecked exceptions. In Swift, the
+operations that can fail are still marked and the compiler requires that the possibility of an error must still be
+handled. However, I still like checked exceptions better. I could almost love Swift's typed throws, especially with how
+it solves the problem of using exceptions in functional operations, but Swift sees typed throws for limited use cases
+and not for general error handling.
+
+After looking at these various forms of error handling, I think my preference is for Rust's `Result` type. This gets all
+of the enforcements of checked exceptions while being a basic part of the type system. `Result`s also play nicely with
+functional operations. Here is how the file reading example looks in Rust:
+
+```rust
+let contents: io::Result<Vec<_>> = filenames.map(fs::read_to_string).collect();
+match contents {
+    Ok(_) => println!("Success"),
+    Err(e) => println!("Error: {}", e),
+}
+```
+
+This above example also demonstrates Rust's ability to convert from a list of `Result`s to a `Result` of a list. Unless
+if I find a very compelling argument or another significant advancement, I think that Rust's `Result` type will continue
+to be my favorite form of error handling.
